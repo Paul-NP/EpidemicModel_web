@@ -14,6 +14,7 @@ export function LeftPanel() {
   const factors = useModelStore((s) => s.model.factors);
   const addFactor = useModelStore((s) => s.addFactor);
   const removeFactor = useModelStore((s) => s.removeFactor);
+  const updateFactor = useModelStore((s) => s.updateFactor);
   const isDirty = useModelStore((s) => s.isDirty);
   const markClean = useModelStore((s) => s.markClean);
   const markDirty = useModelStore((s) => s.markDirty);
@@ -26,6 +27,8 @@ export function LeftPanel() {
 
   const [newFactorName, setNewFactorName] = useState('');
   const [newFactorLatex, setNewFactorLatex] = useState('');
+  // Локальное состояние для редактирования значений коэффициентов
+  const [editingValue, setEditingValue] = useState<Record<string, string>>({});
 
   const handleAddFactor = () => {
     if (!newFactorName.trim()) {
@@ -101,6 +104,27 @@ export function LeftPanel() {
     }
   }, [nodes, edges, model, uiState]);
 
+  // Зафиксировать значение коэффициента при потере фокуса
+  const commitFactorValue = useCallback(
+    (name: string, raw: string) => {
+      const val = parseFloat(raw.replace(',', '.'));
+      if (!raw || isNaN(val) || val <= 0) {
+        // Некорректное — сбрасываем на 1
+        updateFactor(name, { value: 1 });
+        markDirty();
+      } else {
+        updateFactor(name, { value: val });
+        markDirty();
+      }
+      setEditingValue((prev) => {
+        const copy = { ...prev };
+        delete copy[name];
+        return copy;
+      });
+    },
+    [updateFactor, markDirty]
+  );
+
   return (
     <div className="w-72 bg-white border-r border-gray-200 flex flex-col overflow-y-auto">
       {/* Общие настройки */}
@@ -167,26 +191,65 @@ export function LeftPanel() {
           {factors.length === 0 && (
             <p className="text-xs text-gray-400 italic">Нет коэффициентов</p>
           )}
-          {factors.map((factor) => (
-            <div
-              key={factor.name}
-              className="flex items-center justify-between bg-gray-50 rounded px-2 py-1.5 border border-gray-200"
-            >
-              <div className="flex-1 min-w-0">
-                <div className="text-sm font-mono text-gray-800 truncate">
-                  {factor.name}
-                </div>
-                <div className="text-xs text-gray-500">{factor.latex}</div>
-              </div>
-              <button
-                onClick={() => handleRemoveFactor(factor.name)}
-                className="text-red-400 hover:text-red-600 ml-2 text-xs"
-                title="Удалить"
+          {factors.map((factor) => {
+            // Показываем локальное состояние ввода или значение из store
+            const displayValue = editingValue[factor.name] ?? String(factor.value);
+            return (
+              <div
+                key={factor.name}
+                className="bg-gray-50 rounded px-2 py-2 border border-gray-200 space-y-1.5"
               >
-                ✕
-              </button>
-            </div>
-          ))}
+                <div className="flex items-center justify-between">
+                  <div className="text-sm font-mono text-gray-800 truncate">
+                    {factor.name}
+                  </div>
+                  <button
+                    onClick={() => handleRemoveFactor(factor.name)}
+                    className="text-red-400 hover:text-red-600 ml-2 text-xs"
+                    title="Удалить"
+                  >
+                    ✕
+                  </button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-gray-500 whitespace-nowrap">Значение:</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={displayValue}
+                    onChange={(e) => {
+                      setEditingValue((prev) => ({
+                        ...prev,
+                        [factor.name]: e.target.value,
+                      }));
+                    }}
+                    onBlur={(e) => {
+                      commitFactorValue(factor.name, e.target.value);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        commitFactorValue(factor.name, (e.target as HTMLInputElement).value);
+                        (e.target as HTMLInputElement).blur();
+                      }
+                    }}
+                    className="flex-1 border border-gray-300 rounded px-2 py-1 text-sm"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-gray-500 whitespace-nowrap">LaTeX:</span>
+                  <input
+                    type="text"
+                    value={factor.latex}
+                    onChange={(e) => {
+                      updateFactor(factor.name, { latex: e.target.value });
+                      markDirty();
+                    }}
+                    className="flex-1 border border-gray-300 rounded px-2 py-1 text-sm font-mono"
+                  />
+                </div>
+              </div>
+            );
+          })}
         </div>
 
         {/* Добавление коэффициента */}

@@ -25,36 +25,46 @@ export function flowToModel(nodes: ModelNode[], edges: any[]): Model {
       });
     } else if (node.type === 'flow') {
       const data = node.data as FlowNodeData;
-      // Для заглушки создаём базовый поток
-      const end: Record<string, string> = {};
-      const inducing: Record<string, string> = {};
 
-      // Собираем output connections
+      // 1. start — стадия, от которой идёт зелёная связь (output port → flow input port)
+      // На FlowNode зелёный порт — target слева, значит ищем edges где flow — target
+      const incomingEdges = edges.filter(
+        (e: any) => e.target === node.id && e.targetHandle === 'input'
+      );
+      let startStageName = '';
+      for (const e of incomingEdges) {
+        const sourceNode = nodes.find((n) => n.id === e.source);
+        if (sourceNode && sourceNode.type === 'stage') {
+          startStageName = (sourceNode.data as StageNodeData).label;
+          break;
+        }
+      }
+
+      // 2. end — стадии-цели от жёлтых выходных портов потока, значения = outputShares
+      // На FlowNode жёлтые порты — source справа, значит ищем edges где flow — source
       const outputEdges = edges.filter(
-        (e: any) => e.source === node.id && e.sourceHandle !== 'inducibility'
+        (e: any) => e.source === node.id && e.sourceHandle?.startsWith('output')
       );
-      outputEdges.forEach((e: any) => {
+      const end: Record<string, string> = {};
+      for (const e of outputEdges) {
         const targetNode = nodes.find((n) => n.id === e.target);
-        if (targetNode && targetNode.type === 'stage') {
-          const stageData = targetNode.data as StageNodeData;
-          end[stageData.label] = `end[${stageData.label}]-Flow`;
+        if (targetNode && targetNode.type === 'stage' && e.sourceHandle) {
+          const stageName = (targetNode.data as StageNodeData).label;
+          const portIndex = parseInt(e.sourceHandle.replace('output-', ''));
+          const share = (data.outputShares || ['1'])[portIndex] || '1';
+          end[stageName] = share;
         }
-      });
+      }
 
-      // Собираем inducibility connections
-      const inducibilityEdges = edges.filter(
-        (e: any) => e.sourceHandle === 'inducibility' && e.source === node.id
-      );
-      inducibilityEdges.forEach((e: any) => {
-        const targetNode = nodes.find((n) => n.id === e.target);
-        if (targetNode && targetNode.type === 'stage') {
-          const stageData = targetNode.data as StageNodeData;
-          inducing[stageData.label] = `ind[${stageData.label}]-Flow`;
-        }
-      });
+      // 3. inducing — индуцирующие стадии (красные порты), значения = inducingStages
+      const inducing: Record<string, string> = {};
+      const inducingStages = data.inducingStages || [];
+      for (const ind of inducingStages) {
+        inducing[ind.stageName] = ind.coefficient || '1';
+      }
 
       flows.push({
-        start: '',
+        start: startStageName,
         factor: String(data.weight),
         end,
         inducing,
@@ -98,6 +108,9 @@ export function modelToFlow(model: Model): { nodes: ModelNode[]; edges: any[] } 
 
   // Создаём узлы потоков
   for (const flow of model.flows) {
+    const endKeys = Object.keys(flow.end || {});
+    const inducingEntries = Object.entries(flow.inducing || {});
+
     nodes.push({
       id: generateFlowId(),
       type: 'flow',
@@ -107,12 +120,12 @@ export function modelToFlow(model: Model): { nodes: ModelNode[]; edges: any[] } 
       },
       data: {
         weight: flow.factor,
-        inducibility: Object.keys(flow.inducing).length > 0,
-        outputShares: Object.keys(flow.end).map(() => '1'),
-        outputPortCount: Object.keys(flow.end).length || 1,
-        inducingStages: Object.entries(flow.inducing).map(([stageName, coefficient]) => ({
+        inducibility: inducingEntries.length > 0,
+        outputShares: endKeys.length > 0 ? endKeys.map(() => '1') : ['1'],
+        outputPortCount: endKeys.length || 1,
+        inducingStages: inducingEntries.map(([stageName, coefficient]) => ({
           stageName,
-          coefficient,
+          coefficient: String(coefficient),
         })),
       },
     });
@@ -132,6 +145,13 @@ export function saveProject(
   modelTimeUnit: string | undefined,
   modelFactors: Factor[]
 ): ProjectData {
+  const stageNodes = nodes.filter(
+    (n): n is Node<StageNodeData, 'stage'> => n.type === 'stage'
+  );
+  const flowNodes = nodes.filter(
+    (n): n is Node<FlowNodeData, 'flow'> => n.type === 'flow'
+  );
+
   return {
     version: '1.0',
     model: {
@@ -139,21 +159,57 @@ export function saveProject(
       description: modelDescription,
       duration: modelDuration,
       timeUnit: modelTimeUnit,
-      stages: nodes
-        .filter((n): n is Node<StageNodeData, 'stage'> => n.type === 'stage')
-        .map((n) => ({
-          name: n.data.label,
-          num: Number(n.data.startingNum) || 0,
-        })),
+      stages: stageNodes.map((n) => ({
+        name: n.data.label,
+        num: Number(n.data.startingNum) || 0,
+      })),
       factors: modelFactors,
-      flows: nodes
-        .filter((n): n is Node<FlowNodeData, 'flow'> => n.type === 'flow')
-        .map((n) => ({
-          start: '',
-          factor: String(n.data.weight),
-          end: {},
-          inducing: {},
-        })),
+      flows: flowNodes.map((flowNode) => {
+        const data = flowNode.data as FlowNodeData;
+
+        // start: стадия, от которой идёт зелёная связь К этому потоку
+        // На FlowNode зелёный порт — target слева (id='input')
+        const incomingEdges = edges.filter(
+          (e: any) => e.target === flowNode.id && e.targetHandle === 'input'
+        );
+        let startStageName = '';
+        for (const e of incomingEdges) {
+          const sourceNode = nodes.find((sn) => sn.id === e.source);
+          if (sourceNode && sourceNode.type === 'stage') {
+            startStageName = (sourceNode.data as StageNodeData).label;
+            break;
+          }
+        }
+
+        // end: стадии-цели от жёлтых выходных портов
+        // На FlowNode жёлтые порты — source справа (id='output-N')
+        const outputEdges = edges.filter(
+          (e: any) =>
+            e.source === flowNode.id && e.sourceHandle && e.sourceHandle.startsWith('output')
+        );
+        const end: Record<string, string> = {};
+        for (const e of outputEdges) {
+          const targetNode = nodes.find((tn) => tn.id === e.target);
+          if (targetNode && targetNode.type === 'stage' && e.sourceHandle) {
+            const portIndex = parseInt(e.sourceHandle.replace('output-', ''));
+            end[(targetNode.data as StageNodeData).label] =
+              (data.outputShares || ['1'])[portIndex] || '1';
+          }
+        }
+
+        // inducing: индуцирующие стадии (красные порты)
+        const inducing: Record<string, string> = {};
+        for (const ind of data.inducingStages || []) {
+          inducing[ind.stageName] = ind.coefficient || '1';
+        }
+
+        return {
+          start: startStageName,
+          factor: String(data.weight),
+          end,
+          inducing,
+        };
+      }),
     },
     nodes: nodes as Node<StageNodeData | FlowNodeData, 'stage' | 'flow'>[],
     edges,
