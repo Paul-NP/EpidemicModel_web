@@ -1,8 +1,20 @@
+import { useRef } from 'react';
 import { useFlowStore } from '@/store/flow-store';
+import { useModelStore } from '@/store/model-store';
+import { ValueInput } from '@/components/ui/ValueInput';
 
 export function RightPanel() {
   const selectedNodeIds = useFlowStore((s) => s.selectedNodeIds);
   const nodes = useFlowStore((s) => s.nodes);
+  const updateNodeData = useFlowStore((s) => s.updateNodeData);
+  const factors = useModelStore((s) => s.model.factors);
+
+  // Мемоизируем имена коэффициентов через useRef, чтобы не создавать новый массив
+  const factorNamesRef = useRef<string[]>([]);
+  if (factors.length !== factorNamesRef.current.length) {
+    factorNamesRef.current = factors.map(f => f.name);
+  }
+  const factorNames = factorNamesRef.current;
 
   // Находим выбранный flow-узел с индуцированностью
   const selectedFlowNode = nodes.find(
@@ -43,11 +55,15 @@ export function RightPanel() {
                 <div className="text-sm font-medium text-gray-700 mb-1">
                   {stage.stageName}
                 </div>
-                <input
-                  type="text"
-                  value={stage.coefficient || '1'}
-                  className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
-                  placeholder="Коэффициент"
+                <ValueInput
+                  value={stage.coefficient ?? ''}
+                  onChange={(val) => {
+                    const updated = [...inducingStages];
+                    updated[index] = { ...updated[index], coefficient: val };
+                    updateNodeData(selectedFlowNode.id, { inducingStages: updated });
+                  }}
+                  coefficients={factorNames}
+                  placeholder="Число или имя коэффициента"
                 />
               </div>
             ))}

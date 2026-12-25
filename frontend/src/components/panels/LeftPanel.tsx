@@ -7,6 +7,7 @@ import { verifyModel, computeModel } from '@/services/api';
 import { flowToModel } from '@/utils/serialization';
 import { Model } from '@/types/model';
 import type { ModelNode } from '@/types/flow';
+import { RenderedLatex } from '@/components/ui/RenderedLatex';
 
 export function LeftPanel() {
   const model = useModelStore((s) => s.model);
@@ -39,7 +40,7 @@ export function LeftPanel() {
       toast.error('Коэффициент с таким именем уже существует');
       return;
     }
-    addFactor({ name: newFactorName, latex: newFactorLatex || `\\${newFactorName}` });
+    addFactor({ name: newFactorName, latex: newFactorLatex || newFactorName });
     setNewFactorName('');
     setNewFactorLatex('');
     markDirty();
@@ -60,13 +61,12 @@ export function LeftPanel() {
       return;
     }
     try {
-      const modelData = flowToModel(nodes as ModelNode[], edges);
+      const modelData = flowToModel(nodes as ModelNode[], edges, model.factors);
       const fullModel: Model = {
         ...modelData,
         name: model.name,
         duration: model.duration,
         timeUnit: model.timeUnit,
-        factors: model.factors,
       };
       const csvData = await computeModel(fullModel);
       uiState.setResultsData(csvData);
@@ -84,13 +84,12 @@ export function LeftPanel() {
       return;
     }
     try {
-      const modelData = flowToModel(nodes as ModelNode[], edges);
+      const modelData = flowToModel(nodes as ModelNode[], edges, model.factors);
       const fullModel: Model = {
         ...modelData,
         name: model.name,
         duration: model.duration,
         timeUnit: model.timeUnit,
-        factors: model.factors,
       };
       const result = await verifyModel(fullModel);
       uiState.setVerificationResult(result);
@@ -194,14 +193,20 @@ export function LeftPanel() {
           {factors.map((factor) => {
             // Показываем локальное состояние ввода или значение из store
             const displayValue = editingValue[factor.name] ?? String(factor.value);
+
             return (
               <div
                 key={factor.name}
                 className="bg-gray-50 rounded px-2 py-2 border border-gray-200 space-y-1.5"
               >
                 <div className="flex items-center justify-between">
-                  <div className="text-sm font-mono text-gray-800 truncate">
-                    {factor.name}
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-mono text-gray-800 truncate">
+                      {factor.name}
+                    </span>
+                    <span className="text-xs text-gray-400 whitespace-nowrap">
+                      <RenderedLatex latex={factor.latex} />
+                    </span>
                   </div>
                   <button
                     onClick={() => handleRemoveFactor(factor.name)}
@@ -235,18 +240,6 @@ export function LeftPanel() {
                     className="flex-1 border border-gray-300 rounded px-2 py-1 text-sm"
                   />
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-gray-500 whitespace-nowrap">LaTeX:</span>
-                  <input
-                    type="text"
-                    value={factor.latex}
-                    onChange={(e) => {
-                      updateFactor(factor.name, { latex: e.target.value });
-                      markDirty();
-                    }}
-                    className="flex-1 border border-gray-300 rounded px-2 py-1 text-sm font-mono"
-                  />
-                </div>
               </div>
             );
           })}
@@ -265,7 +258,7 @@ export function LeftPanel() {
             type="text"
             value={newFactorLatex}
             onChange={(e) => setNewFactorLatex(e.target.value)}
-            placeholder="LaTeX (начните с \\)"
+            placeholder="LaTeX"
             className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
           />
           <button

@@ -24,6 +24,7 @@ export function FlowCanvas() {
   const setSelectedNodeIds = useFlowStore((s) => s.setSelectedNodeIds);
   const updateNodeData = useFlowStore((s) => s.updateNodeData);
   const markDirty = useModelStore((s) => s.markDirty);
+  const timeUnit = useModelStore((s) => s.model.timeUnit);
 
   // Ref для валидации
   const nodesRef = useRef(nodes);
@@ -202,7 +203,7 @@ export function FlowCanvas() {
           </ReactFlow>
         ) : (
           <div className="w-full h-full">
-            <ResultsChart csvData={resultsData} />
+            <ResultsChart csvData={resultsData} timeUnit={timeUnit} />
           </div>
         )}
       </div>

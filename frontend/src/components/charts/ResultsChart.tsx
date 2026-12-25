@@ -12,9 +12,10 @@ import {
 
 interface ResultsChartProps {
   csvData: string | null;
+  timeUnit?: string;
 }
 
-export function ResultsChart({ csvData }: ResultsChartProps) {
+export function ResultsChart({ csvData, timeUnit }: ResultsChartProps) {
   const chartData = useMemo(() => {
     if (!csvData) return [];
 
@@ -54,7 +55,7 @@ export function ResultsChart({ csvData }: ResultsChartProps) {
           <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
           <XAxis
             dataKey="step"
-            label={{ value: 'Шаг', position: 'insideBottom', offset: -5 }}
+            label={{ value: timeUnit || 'Шаг', position: 'insideBottom', offset: -5 }}
           />
           <YAxis
             label={{ value: 'Численность', angle: -90, position: 'insideLeft' }}

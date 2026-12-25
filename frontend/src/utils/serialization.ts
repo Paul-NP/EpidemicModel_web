@@ -12,7 +12,7 @@ export interface ProjectData {
 }
 
 // Преобразование React Flow узлов/рёбер в домашнюю модель
-export function flowToModel(nodes: ModelNode[], edges: any[]): Model {
+export function flowToModel(nodes: ModelNode[], edges: any[], factors: Factor[] = []): Model {
   const stages: Stage[] = [];
   const flows: Flow[] = [];
 
@@ -75,7 +75,7 @@ export function flowToModel(nodes: ModelNode[], edges: any[]): Model {
   return {
     name: 'Модель',
     stages,
-    factors: [],
+    factors,
     flows,
     duration: 100,
   };

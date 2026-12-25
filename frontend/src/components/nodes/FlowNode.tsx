@@ -1,7 +1,9 @@
-import { memo, useCallback } from 'react';
+import { memo, useCallback, useRef } from 'react';
 import { Handle, Position, NodeProps } from 'reactflow';
 import { FlowNodeData } from '@/types/flow';
 import { useFlowStore } from '@/store/flow-store';
+import { useModelStore } from '@/store/model-store';
+import { ValueInput } from '@/components/ui/ValueInput';
 
 export interface FlowNodeProps extends Omit<NodeProps, 'data'> {
   data: FlowNodeData;
@@ -9,6 +11,12 @@ export interface FlowNodeProps extends Omit<NodeProps, 'data'> {
 
 const FlowNode = memo(({ data, id, selected }: FlowNodeProps) => {
   const updateNodeData = useFlowStore((s) => s.updateNodeData);
+  const factors = useModelStore((s) => s.model.factors);
+  const factorNamesRef = useRef<string[]>([]);
+  if (factors.length !== factorNamesRef.current.length) {
+    factorNamesRef.current = factors.map(f => f.name);
+  }
+  const factorNames = factorNamesRef.current;
 
   const handleWeightChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -45,15 +53,6 @@ const FlowNode = memo(({ data, id, selected }: FlowNodeProps) => {
     });
   }, [id, updateNodeData, data]);
 
-  const handleShareChange = useCallback(
-    (index: number, value: string) => {
-      const currentShares = [...(data as any).outputShares || []];
-      currentShares[index] = value;
-      updateNodeData(id, { outputShares: currentShares });
-    },
-    [id, updateNodeData, data]
-  );
-
   const outputShares = data.outputShares || ['1'];
   const outputPortCount = (data as any).outputPortCount || outputShares.length || 1;
   const inducibility = data.inducibility || false;
@@ -81,11 +80,10 @@ const FlowNode = memo(({ data, id, selected }: FlowNodeProps) => {
         <label className="text-xs text-gray-600 block mb-1">
           Вес (0–1)
         </label>
-        <input
-          type="text"
+        <ValueInput
           value={String(data.weight)}
-          onChange={handleWeightChange}
-          className="w-full border border-gray-300 rounded px-2 py-1 text-sm mb-3"
+          onChange={(val) => updateNodeData(id, { weight: val })}
+          coefficients={factorNames}
           placeholder="Число или имя коэффициента"
         />
 
@@ -106,12 +104,11 @@ const FlowNode = memo(({ data, id, selected }: FlowNodeProps) => {
         </label>
         <div className="space-y-1 mb-2">
           {outputShares.map((share, index) => (
-            <input
+            <ValueInput
               key={index}
-              type="text"
               value={share}
-              onChange={(e) => handleShareChange(index, e.target.value)}
-              className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
+              onChange={(val) => updateNodeData(id, { outputShares: outputShares.map((s, i) => i === index ? val : s) })}
+              coefficients={factorNames}
               placeholder={`Доля ${index + 1}`}
             />
           ))}
@@ -169,7 +166,7 @@ const FlowNode = memo(({ data, id, selected }: FlowNodeProps) => {
         isConnectable={true}
       />
 
-      {/* Правая сторона — жёлтые выходные порты */}
+      {/* Правая сторона — жёлтые выходные порты (напротив полей ввода) */}
       {outputShares.map((_, index) => (
         <Handle
           key={index}
@@ -178,7 +175,7 @@ const FlowNode = memo(({ data, id, selected }: FlowNodeProps) => {
           id={`output-${index}`}
           style={{
             background: '#eab308',
-            top: `${25 + index * 30}%`,
+            top: `${index * 34 + 170}px`,
           }}
           isConnectable={true}
         />

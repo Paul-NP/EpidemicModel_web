@@ -1,6 +1,16 @@
 import { create } from 'zustand';
 import { Model, Stage, Factor, Flow } from '@/types/model';
 
+const defaultModel: Model = {
+  name: 'Новая модель',
+  description: '',
+  stages: [],
+  factors: [],
+  flows: [],
+  duration: 100,
+  timeUnit: 'условные единицы',
+};
+
 interface ModelState {
   model: Model;
   addStage: (name: string, num: number) => void;
@@ -13,21 +23,15 @@ interface ModelState {
   removeFlow: (index: number) => void;
   updateFlow: (index: number, updates: Partial<Flow>) => void;
   setMetadata: (meta: Partial<Pick<Model, 'name' | 'description' | 'duration' | 'timeUnit'>>) => void;
+  loadModel: (model: Model) => void;
+  resetModel: () => void;
   markDirty: () => void;
   markClean: () => void;
   isDirty: boolean;
 }
 
 export const useModelStore = create<ModelState>()((set) => ({
-  model: {
-    name: 'Новая модель',
-    description: '',
-    stages: [],
-    factors: [],
-    flows: [],
-    duration: 100,
-    timeUnit: 'условные единицы',
-  },
+  model: { ...defaultModel },
   isDirty: false,
 
   addStage: (name, num) =>
@@ -61,7 +65,7 @@ export const useModelStore = create<ModelState>()((set) => ({
       const newFactor: Factor = {
         name: factor.name,
         value: factor.value ?? 1.0,
-        latex: factor.latex.startsWith('\\') ? factor.latex : `\\${factor.latex}`,
+        latex: factor.latex,
       };
       return {
         model: {
@@ -127,6 +131,10 @@ export const useModelStore = create<ModelState>()((set) => ({
     set((state) => ({
       model: { ...state.model, ...meta },
     })),
+
+  loadModel: (model) => set({ model, isDirty: false }),
+
+  resetModel: () => set({ model: { ...defaultModel }, isDirty: false }),
 
   markDirty: () => set({ isDirty: true }),
   markClean: () => set({ isDirty: false }),

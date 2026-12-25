@@ -28,7 +28,7 @@ export function TopMenuBar() {
     flowState.setNodes([]);
     flowState.setEdges([]);
     flowState.setSelectedNodeIds([]);
-    modelState.setMetadata({ name: 'Новая модель', description: '', duration: 100, timeUnit: 'условные единицы' });
+    modelState.resetModel();
     historyState.clear();
     uiState.setResultsData(null);
     uiState.setVerificationResult(null);
@@ -54,13 +54,8 @@ export function TopMenuBar() {
             toast.error('Неверный формат файла');
             return;
           }
-          // Restore model metadata
-          modelState.setMetadata({
-            name: project.model.name,
-            description: project.model.description || '',
-            duration: project.model.duration,
-            timeUnit: project.model.timeUnit,
-          });
+          // Restore full model (including factors)
+          modelState.loadModel(project.model);
           // Restore nodes and edges
           flowState.setNodes(project.nodes);
           flowState.setEdges(project.edges);
@@ -151,14 +146,12 @@ export function TopMenuBar() {
   // ---- Модель ----
   const handleRunModel = useCallback(async () => {
     try {
-      const model = flowToModel(flowState.nodes as ModelNode[], flowState.edges);
-      const metadata = modelState.model;
+      const modelData = flowToModel(flowState.nodes as ModelNode[], flowState.edges, modelState.model.factors);
       const fullModel: Model = {
-        ...model,
-        name: metadata.name,
-        duration: metadata.duration,
-        timeUnit: metadata.timeUnit,
-        factors: metadata.factors,
+        ...modelData,
+        name: modelState.model.name,
+        duration: modelState.model.duration,
+        timeUnit: modelState.model.timeUnit,
       };
       const csvData = await computeModel(fullModel);
       uiState.setResultsData(csvData);
@@ -172,14 +165,12 @@ export function TopMenuBar() {
 
   const handleVerify = useCallback(async () => {
     try {
-      const model = flowToModel(flowState.nodes as ModelNode[], flowState.edges);
-      const metadata = modelState.model;
+      const modelData = flowToModel(flowState.nodes as ModelNode[], flowState.edges, modelState.model.factors);
       const fullModel: Model = {
-        ...model,
-        name: metadata.name,
-        duration: metadata.duration,
-        timeUnit: metadata.timeUnit,
-        factors: metadata.factors,
+        ...modelData,
+        name: modelState.model.name,
+        duration: modelState.model.duration,
+        timeUnit: modelState.model.timeUnit,
       };
       const result = await verifyModel(fullModel);
       uiState.setVerificationResult(result);
@@ -211,14 +202,12 @@ export function TopMenuBar() {
 
   const handleSavePng = useCallback(async () => {
     try {
-      const model = flowToModel(flowState.nodes as ModelNode[], flowState.edges);
-      const metadata = modelState.model;
+      const modelData = flowToModel(flowState.nodes as ModelNode[], flowState.edges, modelState.model.factors);
       const fullModel: Model = {
-        ...model,
-        name: metadata.name,
-        duration: metadata.duration,
-        timeUnit: metadata.timeUnit,
-        factors: metadata.factors,
+        ...modelData,
+        name: modelState.model.name,
+        duration: modelState.model.duration,
+        timeUnit: modelState.model.timeUnit,
       };
       const blob = await getPng(fullModel);
       const url = URL.createObjectURL(blob);
@@ -235,14 +224,12 @@ export function TopMenuBar() {
 
   const handleExportTex = useCallback(async () => {
     try {
-      const model = flowToModel(flowState.nodes as ModelNode[], flowState.edges);
-      const metadata = modelState.model;
+      const modelData = flowToModel(flowState.nodes as ModelNode[], flowState.edges, modelState.model.factors);
       const fullModel: Model = {
-        ...model,
-        name: metadata.name,
-        duration: metadata.duration,
-        timeUnit: metadata.timeUnit,
-        factors: metadata.factors,
+        ...modelData,
+        name: modelState.model.name,
+        duration: modelState.model.duration,
+        timeUnit: modelState.model.timeUnit,
       };
       const tex = await getTex(fullModel);
       const blob = new Blob([tex], { type: 'text/plain' });
