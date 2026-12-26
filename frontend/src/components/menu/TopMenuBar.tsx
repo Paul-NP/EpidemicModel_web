@@ -153,8 +153,17 @@ export function TopMenuBar() {
         duration: modelState.model.duration,
         timeUnit: modelState.model.timeUnit,
       };
+      // Сначала запускаем верификацию
+      const verifyResult = await verifyModel(fullModel);
+      if (!verifyResult.passed) {
+        uiState.setVerificationResult(verifyResult);
+        toast.error(`Верификация не пройдена: ${verifyResult.errors.length} ошибок`);
+        return;
+      }
+      // Если верификация прошла — запускаем модель
       const csvData = await computeModel(fullModel);
       uiState.setResultsData(csvData);
+      uiState.setVerificationResult({ passed: true, errors: [] });
       modelState.markClean();
       uiState.setActiveTab('results');
       toast.success('Модель запущена');
