@@ -1,9 +1,18 @@
-from fastapi import FastAPI, Response
-from pydantic import BaseModel
+import io
+import json
+from functools import lru_cache
 from typing import Any
 
-app = FastAPI(title="Epidemic Model API (Stub)")
+from fastapi import FastAPI, Response
+from pydantic import BaseModel
+from epidemmo import ModelBuilder, ModelIO
+from epidemmo.model import EpidemicModel
+from matplotlib import pyplot as plt
 
+app = FastAPI(title="Epidemic Model API")
+
+
+# --- 1. Схемы данных (Pydantic) ---
 
 class ModelData(BaseModel):
     """Принимает JSON-структуру модели от фронтенда."""
@@ -23,52 +32,67 @@ class CSVResponse(BaseModel):
     csv_data: str
 
 
+# --- 2. Класс математической модели ---
+
+# --- 3. Слой кэширования ---
+
+def _build_not_cached(canonical_json: str) -> EpidemicModel:
+    model_io = ModelIO(struct_version='web_io')
+    model = model_io.load_from_str(canonical_json)
+    return model
+
+def get_model(data: ModelData) -> EpidemicModel:
+    canonical_json = json.dumps(data.model_dump(), sort_keys=True, ensure_ascii=False)
+    return _build_not_cached(canonical_json)
+
+@lru_cache(maxsize=64)
+def _build_compute_cached(canonical_json: str) -> EpidemicModel:
+    """Создаёт и решает модель, кэшируя результат по её каноническому JSON."""
+    data = ModelData.model_validate_json(canonical_json)
+    model = _build_not_cached(canonical_json)
+    model.start(data.duration)
+    return model
+
+def get_computed_model(data: ModelData) -> EpidemicModel:
+    canonical_json = json.dumps(data.model_dump(), sort_keys=True, ensure_ascii=False)
+    return _build_compute_cached(canonical_json)
+
+
+# --- 4. API Эндпоинты ---
+
 @app.post("/api/verify")
-async def verify_model(model: ModelData) -> VerificationResult:
-    """Заглушка верификации. Возвращает успех без ошибок."""
-    return VerificationResult(
-        passed=True,
-        errors=[]
-    )
+async def verify_model(data: ModelData) -> VerificationResult:
+    """Проверяет модель перед вычислениями (не требует кэширования расчётов)."""
+    try:
+        model = get_model(data)
+        return VerificationResult(passed=True, errors=[])
+    except Exception as e:
+        return VerificationResult(passed=False, errors=[str(e)])
 
 
 @app.post("/api/compute")
-async def compute_model(model: ModelData) -> CSVResponse:
-    print(model)
-    """Заглушка вычисления. Возвращает CSV со столбцом step + столбцы стадий."""
-    stage_names = [s["name"] for s in model.stages]
-    stage_nums = {s["name"]: s.get("num", 0.0) for s in model.stages}
-    lines = ["step," + ",".join(stage_names)]
-    for step in range(1, model.duration + 1):
-        values = [str(stage_nums.get(name, 0.0) ** step) for name in stage_names]
-        lines.append(f"{step}," + ",".join(values))
-    return CSVResponse(csv_data="\n".join(lines))
+async def compute_model(data: ModelData) -> CSVResponse:
+    """Возвращает CSV-таблицу результатов."""
+    model: EpidemicModel = get_computed_model(data)
+    df = model.result_df
+    csv_text = df.to_csv(index_label="step")
+    return CSVResponse(csv_data=csv_text)
 
 
 @app.post("/api/get_png")
-async def get_png(model: ModelData) -> Response:
-    """Заглушка: возвращает минимальный валидный PNG."""
-    # Минимальный 1x1 красный PNG
-    png_data = bytes([
-        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
-        0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
-        0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-        0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
-        0xDE, 0x00, 0x00, 0x00, 0x0C, 0x49, 0x44, 0x41,
-        0x54, 0x08, 0xD7, 0x63, 0xF8, 0xCF, 0xC0, 0x00,
-        0x00, 0x00, 0x02, 0x00, 0x01, 0xE2, 0x21, 0xBC,
-        0x33, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E,
-        0x44, 0xAE, 0x42, 0x60, 0x82
-    ])
-    return Response(content=png_data, media_type="image/png")
+async def get_png(data: ModelData) -> Response:
+    """Возвращает PNG-изображение графика."""
+    model: EpidemicModel = get_computed_model(data)
+    model.plot()
 
+    buf = io.BytesIO()
+    plt.savefig(buf, format="png", bbox_inches="tight", dpi=300)
+    plt.close("all")
+
+    return Response(content=buf.getvalue(), media_type="image/png")
 
 @app.post("/api/get_tex")
-async def get_tex(model: ModelData) -> Response:
-    """Заглушка: возвращает простое LaTeX уравнение."""
-    tex = "\\begin{equation}\n"
-    for stage in model.stages:
-        name = stage["name"]
-        tex += f"    \\frac{{d{name}}}{{dt}} = 0 \\\\\n"
-    tex += "\\end{equation}\n"
-    return Response(content=tex, media_type="text/plain")
+async def get_tex(data: ModelData) -> Response:
+    """Возвращает LaTeX-код уравнений."""
+    model = get_model(data)
+    return Response(content=model.get_latex(), media_type="text/plain")
